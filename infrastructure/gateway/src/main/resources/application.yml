@@ -1,0 +1,38 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: catalog-service
+              uri: lb://catalog-service
+              predicates:
+                - Path=/api/v1/products/**, /api/catalog/**, /catalog/**
+            - id: order-service
+              uri: lb://service-commande
+              predicates:
+                - Path=/api/v1/orders/**, /api/orders/**, /orders/**
+            - id: inventory-service
+              uri: lb://service-inventaire
+              predicates:
+                - Path=/api/v1/stock/**, /api/v1/inventory/**, /api/inventory/**, /inventory/**
+            - id: payment-service
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/v1/payments/**, /api/payments/**, /payments/**
+            - id: notification-service
+              uri: lb://service-notification
+              predicates:
+                - Path=/api/v1/notifications/**, /api/notifications/**, /notifications/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
