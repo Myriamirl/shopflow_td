@@ -3,14 +3,6 @@ server:
 
 spring:
   application:
-    name: notification-service
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-
-springdoc:
-  swagger-ui:
-    path: /swagger-ui.html
+    name: service-notification
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}

@@ -1,0 +1,8 @@
+server:
+  port: 8084
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:payment_db;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
