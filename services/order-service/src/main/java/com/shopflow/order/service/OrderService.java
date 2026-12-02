@@ -35,20 +35,20 @@ public class OrderService {
     private final CatalogGateway catalog;
 
     public OrderResponse place(PlaceOrderRequest request) {
-        // 1. Interroger le catalogue une seule fois par produit distinct
+        // Interroger le catalogue une seule fois par produit distinct
         Map<Long, ProductView> products = new LinkedHashMap<>();
         for (OrderLineRequest line : request.lines()) {
             products.computeIfAbsent(line.productId(), catalog::getActiveProduct);
         }
 
-        // 2. Construire l'agrégat : nom et prix sont copiés depuis le catalogue
+        //Construire l'agrégat : nom et prix sont copiés depuis le catalogue
         Order order = Order.pending(request.customerId());
         for (OrderLineRequest line : request.lines()) {
             ProductView p = products.get(line.productId());
             order.addLine(p.id(), p.name(), p.price(), line.quantity());
         }
 
-        // 3. Enregistrer la commande et ses lignes (cascade)
+        //Enregistrer la commande et ses lignes (cascade)
         Order saved = repository.save(order);
         log.info("Commande {} créée pour {} : {} ligne(s), total {} EUR",
                 saved.getId(), saved.getCustomerId(), saved.getLines().size(), saved.getTotal());

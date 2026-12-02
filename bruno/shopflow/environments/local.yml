@@ -2,15 +2,27 @@ name: local
 variables:
   - name: catalog
     value: http://localhost:8081
+    description: ""
   - name: order
     value: http://localhost:8082
+    description: ""
   - name: inventory
     value: http://localhost:8083
+    description: ""
   - name: payment
     value: http://localhost:8084
+    description: ""
   - name: notification
     value: http://localhost:8085
+    description: ""
   - name: orderId
     value:
       type: number
       data: "1"
+    description: ""
+  - name: gateway
+    value: http://localhost:8080
+    description: ""
+  - name: orderDirect
+    value: http://localhost:8082
+    description: ""

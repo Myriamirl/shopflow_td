@@ -1,0 +1,24 @@
+info:
+  name: Route inconnue
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{gateway}}/api/v1/inconnu"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("404", function () {
+          expect(res.getStatus()).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

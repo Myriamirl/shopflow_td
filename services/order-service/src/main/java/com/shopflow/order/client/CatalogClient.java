@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  *
  * L'adresse de catalog-service est lue dans application.yml (catalog.url).
  */
-@FeignClient(name = "catalog-service", url = "${catalog.url}")
+@FeignClient(name = "catalog-service")
 public interface CatalogClient {
 
     @GetMapping("/api/v1/products/{id}")
