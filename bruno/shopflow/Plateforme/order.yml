@@ -1,0 +1,24 @@
+info:
+  name: order
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: http://localhost:8888/order-service/default
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

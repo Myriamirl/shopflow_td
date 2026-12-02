@@ -45,3 +45,24 @@ Un `GET` ne fait que lire des informations. En revanche, un `POST` de paiement s
 
 ### Q1.8 — Si un problème est détecté pendant la relecture de la Pull Request, faut-il fermer la PR et en ouvrir une nouvelle ?
 Non, il ne faut pas la fermer. On corrige simplement le code sur son ordinateur (sur la même branche `feature/1-resilience`), puis on refait `git commit` et `git push` : la Pull Request sur GitHub se met à jour toute seule.
+
+### Q2.1 : Que change le mot optional: dans l'import ? Quel risque prend-on en le laissant ?
+optional: veut dire que le Config Server n'est pas obligatoire au démarrage. Si on le laisse, un service peut démarrer sans sa vraie config (ou avec des valeurs par défaut) et on risque de ne pas voir tout de suite que le Config Server est mal branché ou injoignable.
+
+### Q2.2 : Changez le niveau de log de Feign dans config-repo/order-service.yml puis redémarrez orderservice sans le recompiler. Qu'est-ce que cela démontre ?
+Quand on redémarre order-service, il va relire le fichier order-service.yml sur le Config Server et prend en compte le nouveau niveau de log. Ça montre que la configuration est séparée du code et qu'on n'a pas besoin de recompiler le service quand on change un réglage.
+
+### Q2.3 : L'attribut url a disparu. Qui transforme maintenant le nom catalog-service en adresse, et à quel moment ? 
+C'est Eureka (avec le load balancer côté client / Feign) qui regarde les instances enregistrées sous le nom catalog-service et trouve leur adresse au moment où l'appel part, au lieu d'avoir une URL écrite en dur.
+
+### Q2.4 : Lancez une seconde instance du catalogue avec ./gradlew bootRun --args="--server.port=8091". Passez six commandes. Que montrent les logs des deux instances ?
+Les deux instances apparaissent bien dans Eureka et les 6 commandes se répartissent entre les deux : on voit des logs des deux côtés au lieu que tout passe sur un seul port.
+
+### Q2.5 : Que signifie le préfixe lb:// ?
+lb:// veut dire load balancer : la Gateway utilise Eureka et le load balancer pour trouver le service et répartir les requêtes entre ses instances disponibles.
+
+### Q2.6 : Citez trois responsabilités qu'on a intérêt à placer dans la Gateway plutôt que dans chaque service.
+Trois choses utiles dans la Gateway : avoir une seule entrée pour les clients, gérer des règles communes comme la sécurité/authentification, et centraliser le routage ou la limitation de requêtes sans le refaire dans chaque service.
+
+### Q2.7 : Cette Pull Request touche beaucoup de fichiers. Aurait-il été préférable de faire trois Pull Requests ? Donnez un avantage et un inconvénient.
+Faire trois PR permet de relire chaque brique séparément et d'annuler plus facilement si un truc casse, mais ça fait plus de PR à gérer et à fusionner dans l'ordre.
