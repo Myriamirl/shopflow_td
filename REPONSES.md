@@ -20,6 +20,8 @@ temps de reponse : 10ms - 503 Service Unavailable
   "type": "https://shopflow.example/problems/catalog-unavailable"
 }
 
+## PARTIE 1 — Resilience4j
+
 ### Q1.1 — Ici la connexion est refusée tout de suite, donc la réponse est rapide. Imaginez maintenant que le catalogue soit allumé mais très lent. Que se passe-t-il pour chaque commande, compte tenu du read-timeout de 2 secondes ? Et si 200 clients commandent en même temps ?
 Pour chaque commande, le thread d'order-service attend jusqu'à 2 secondes  avant qu'un délai d'expiration ne se déclenche, ce qui rend chaque création de commande lente.
 Si 200 clients commandent en même temps, jusqu'à 200 requêtes peuvent rester bloquées en attente sur le catalogue en même temps.
@@ -46,6 +48,8 @@ Un `GET` ne fait que lire des informations. En revanche, un `POST` de paiement s
 ### Q1.8 — Si un problème est détecté pendant la relecture de la Pull Request, faut-il fermer la PR et en ouvrir une nouvelle ?
 Non, il ne faut pas la fermer. On corrige simplement le code sur son ordinateur (sur la même branche `feature/1-resilience`), puis on refait `git commit` et `git push` : la Pull Request sur GitHub se met à jour toute seule.
 
+## PARTIE 2 — Config Server et Eureka
+
 ### Q2.1 : Que change le mot optional: dans l'import ? Quel risque prend-on en le laissant ?
 optional: veut dire que le Config Server n'est pas obligatoire au démarrage. Si on le laisse, un service peut démarrer sans sa vraie config (ou avec des valeurs par défaut) et on risque de ne pas voir tout de suite que le Config Server est mal branché ou injoignable.
 
@@ -66,3 +70,31 @@ Trois choses utiles dans la Gateway : avoir une seule entrée pour les clients, 
 
 ### Q2.7 : Cette Pull Request touche beaucoup de fichiers. Aurait-il été préférable de faire trois Pull Requests ? Donnez un avantage et un inconvénient.
 Faire trois PR permet de relire chaque brique séparément et d'annuler plus facilement si un truc casse, mais ça fait plus de PR à gérer et à fusionner dans l'ordre.
+
+## PARTIE 3 — Kafka
+
+### Q3.1: Pourquoi utiliser orderId comme clé de message ? Pensez à un CREATED suivi d'un CANCELLED pour la même commande.
+La commande est enregistrée et publie un événement (`CREATED` ou `CANCELLED`) sur le topic `order-events`. `inventory-service` et `notification-service` lisent ce topic chacun de leur côté, sans s'attendre en direct.
+
+### Q3.2: Le même record est recopié dans trois services. Pourquoi ne pas en faire une bibliothèque partagée ?
+La clé du message est l'`orderId`. Comme ça, tous les événements d'une même commande vont sur la même partition et restent dans le bon ordre.
+
+### Q3.3: L'événement contient les lignes de la commande. Que devrait faire inventory-service s'il nerecevait que l'orderId ? Qu'est-ce que cela changerait au couplage ?
+Les messages passent en JSON via Jackson (avec les dates bien gérées en ISO-8601).
+
+### Q3.4:Pourquoi ne pas appeler kafka.send directement dans place ? Décrivez le scénario qui poserait problème.
+* `CREATED` : baisse le stock si c'est bon.
+* `CANCELLED` : remet le stock.
+* Stock trop bas (ex. produit `8` x `5`) : la commande passe quand même (`201`), le stock ne bouge pas (`2`) et `inventory-service` affiche un warning.
+
+### Q3.5: Si Kafka est arrêté au moment du commit, la commande existe mais l'événement est perdu. Quel patron de conception corrige ce défaut ? Décrivez-le en deux phrases (on ne l'implémente pas).
+`notification-service` écoute `order-events` et affiche/envoie l'e-mail quand une commande arrive.
+
+### Q3.6: inventory-service et notification-service lisent le même topic. Pourquoi reçoivent-ils chacun tous les messages ? Que se passerait-il avec le même groupId ?
+Chaque message a un `eventId`. Si on renvoie le même message dans Kafka UI, il est ignoré et le stock ne bouge pas une deuxième fois.
+
+### Q3.7: Comparez avec la partie 1 : order-service a-t-il besoin qu'inventory-service soit allumé pour accepter une commande ?
+Si `notification-service` est coupé et qu'on passe 3 commandes, les messages restent dans Kafka. Dès qu'il redémarre, il reprend à son offset et traite les 3 commandes en retard.
+
+### Q3.8: Pourquoi --force-with-lease plutôt que --force ?
+On a dû mettre `@PathVariable("...")` (et avoir `-parameters`) car sinon Spring ne retrouvait pas les noms des paramètres au runtime.

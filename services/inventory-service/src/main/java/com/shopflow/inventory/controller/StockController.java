@@ -32,13 +32,13 @@ public class StockController {
 
     @GetMapping("/{productId}")
     @Operation(summary = "Stock d'un produit")
-    public StockResponse get(@PathVariable Long productId) {
+    public StockResponse get(@PathVariable("productId") Long productId) {
         return service.findByProductId(productId);
     }
 
     @PutMapping("/{productId}")
     @Operation(summary = "Fixer la quantité en stock d'un produit")
-    public StockResponse update(@PathVariable Long productId, @Valid @RequestBody StockUpdateRequest request) {
+    public StockResponse update(@PathVariable("productId") Long productId, @Valid @RequestBody StockUpdateRequest request) {
         return service.updateQuantity(productId, request.quantity());
     }
 }
