@@ -49,4 +49,28 @@ public class StockService {
         return repository.findById(productId)
                 .orElseThrow(() -> new StockItemNotFoundException(productId));
     }
+
+    @Transactional
+    public void reserveStock(Long productId, int quantity) {
+        repository.findById(productId).ifPresentOrElse(item -> {
+            if (item.getQuantity() < quantity) {
+                log.warn("Stock insuffisant pour le produit {} : demandé={}, disponible={}",
+                        productId, quantity, item.getQuantity());
+                return;
+            }
+            item.changeQuantity(item.getQuantity() - quantity);
+            log.info("Stock décrémenté pour le produit {} (-{}) -> reste {}",
+                    productId, quantity, item.getQuantity());
+        }, () -> log.warn("Produit {} introuvable dans le stock lors de la réservation (-{})",
+                productId, quantity));
+    }
+
+    @Transactional
+    public void releaseStock(Long productId, int quantity) {
+        StockItem item = repository.findById(productId)
+                .orElseGet(() -> repository.save(new StockItem(productId, 0)));
+        item.changeQuantity(item.getQuantity() + quantity);
+        log.info("Stock ré-incrémenté pour le produit {} (+{}) -> nouveau stock {}",
+                productId, quantity, item.getQuantity());
+    }
 }

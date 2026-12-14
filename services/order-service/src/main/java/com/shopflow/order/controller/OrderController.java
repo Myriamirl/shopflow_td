@@ -45,14 +45,14 @@ public class OrderController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Consulter une commande")
-    public OrderResponse get(@PathVariable Long id) {
+    public OrderResponse get(@PathVariable("id") Long id) {
         return service.findById(id);
     }
 
     @GetMapping
     @Operation(summary = "Lister les commandes d'un client (paginé, plus récentes d'abord)")
     public Page<OrderResponse> listByCustomer(
-            @RequestParam String customerId,
+            @RequestParam("customerId") String customerId,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.findByCustomer(customerId, pageable);
     }
@@ -63,7 +63,7 @@ public class OrderController {
      */
     @PostMapping("/{id}/cancel")
     @Operation(summary = "Annuler une commande en attente")
-    public OrderResponse cancel(@PathVariable Long id) {
+    public OrderResponse cancel(@PathVariable("id") Long id) {
         return service.cancel(id);
     }
 }

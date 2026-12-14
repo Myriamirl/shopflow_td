@@ -46,7 +46,7 @@ public class ProductController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Obtenir un produit par son identifiant")
-    public ProductResponse get(@PathVariable Long id) {
+    public ProductResponse get(@PathVariable("id") Long id) {
         return service.findById(id);
     }
 
@@ -63,13 +63,13 @@ public class ProductController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Mettre à jour un produit (le SKU est immuable)")
-    public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
+    public ProductResponse update(@PathVariable("id") Long id, @Valid @RequestBody ProductRequest request) {
         return service.update(id, request);
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Désactiver un produit (suppression logique)")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("id") Long id) {
         service.deactivate(id);
         return ResponseEntity.noContent().build();   // 204
     }

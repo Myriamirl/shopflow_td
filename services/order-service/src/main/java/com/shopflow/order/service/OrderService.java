@@ -5,6 +5,9 @@ import com.shopflow.order.client.ProductView;
 import com.shopflow.order.dto.OrderLineRequest;
 import com.shopflow.order.dto.OrderResponse;
 import com.shopflow.order.dto.PlaceOrderRequest;
+import com.shopflow.order.event.OrderEvent;
+import com.shopflow.order.event.OrderEventPublisher;
+import com.shopflow.order.event.OrderEventType;
 import com.shopflow.order.exception.OrderNotFoundException;
 import com.shopflow.order.model.Order;
 import com.shopflow.order.repository.OrderRepository;
@@ -33,23 +36,22 @@ public class OrderService {
 
     private final OrderRepository repository;
     private final CatalogGateway catalog;
+    private final OrderEventPublisher orderEventPublisher;
 
-    public OrderResponse place(PlaceOrderRequest request) {
-        // Interroger le catalogue une seule fois par produit distinct
+public OrderResponse place(PlaceOrderRequest request) {
         Map<Long, ProductView> products = new LinkedHashMap<>();
         for (OrderLineRequest line : request.lines()) {
             products.computeIfAbsent(line.productId(), catalog::getActiveProduct);
         }
 
-        //Construire l'agrégat : nom et prix sont copiés depuis le catalogue
         Order order = Order.pending(request.customerId());
         for (OrderLineRequest line : request.lines()) {
             ProductView p = products.get(line.productId());
             order.addLine(p.id(), p.name(), p.price(), line.quantity());
         }
 
-        //Enregistrer la commande et ses lignes (cascade)
         Order saved = repository.save(order);
+        orderEventPublisher.publishOrderEvent(OrderEvent.from(saved, OrderEventType.CREATED));
         log.info("Commande {} créée pour {} : {} ligne(s), total {} EUR",
                 saved.getId(), saved.getCustomerId(), saved.getLines().size(), saved.getTotal());
         return OrderResponse.from(saved);
@@ -65,10 +67,11 @@ public class OrderService {
         return repository.findByCustomerId(customerId, pageable).map(OrderResponse::from);
     }
 
-    @Transactional
+@Transactional
     public OrderResponse cancel(Long id) {
         Order order = getOrThrow(id);
-        order.cancel();   // lève IllegalOrderStateException si la commande n'est plus PENDING
+        order.cancel();
+        orderEventPublisher.publishOrderEvent(OrderEvent.from(order, OrderEventType.CANCELLED));
         log.info("Commande {} annulée", id);
         return OrderResponse.from(order);
     }
