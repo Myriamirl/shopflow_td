@@ -120,3 +120,35 @@ Avec `container_name`, Docker ne peut pas créer plusieurs conteneurs avec le m�
 
 ### Q4.7 — Quelle différence entre `docker compose down` et `docker compose down -v` pour vos données ? Pourquoi les bases H2 n'avaient-elles pas ce problème... ni cet avantage ?
 `docker compose down` garde le volume `mysql-data`, donc les données restent au prochain démarrage. `docker compose down -v` supprime aussi les volumes, ce qui efface les données MySQL et relance `init.sql` au prochain démarrage. Avec H2 en mémoire, il n'y avait ni ce risque de perdre un volume ni cet avantage de garder ses données entre deux arrêts.
+
+## PARTIE 5 — Bilan et synthèse
+
+### Q5.1 — Dessinez la plateforme finale : les huit projets, Kafka, MySQL et ses quatre bases, et une flèche par communication. Distinguez les flèches synchrones et asynchrones.
+
+```
+Client / Bruno
+   │  (HTTP synchrone)
+   ▼
+[Gateway :8080] ──(HTTP / découverte)──► [Discovery :8761]
+   │                                         ▲
+   │  (HTTP synchrone vers services)          │  (enregistrement / découverte)
+   ▼                                         │
+[order-service] ──(HTTP synchrone Feign)──► [catalog-service] ──(JDBC synchrone)──► MySQL [catalog_db]
+   │   │                                         ▲
+   │   ├──(JDBC synchrone)──► MySQL [order_db]   │ (config)
+   │   │                                         │
+   │   └──(Kafka asynchrone : order-events) ─────┴──► [Config Server :8888] ◄──(lecture)── config-repo/
+   │         │                                         ▲
+   │         ├──► [inventory-service] ──(JDBC synchrone)──► MySQL [inventory_db]
+   │         └──► [notification-service]
+   │
+[payment-service] ──(JDBC synchrone)──► MySQL [payment_db]
+```
+
+### Q5.2 — Le catalogue est toujours appelé en synchrone. Proposez un moyen de supprimer ce dernier couplage, et dites ce qu'on y perd.
+Pour supprimer cet appel synchrone, order-service pourrait garder une copie locale minimale des produits (un cache ou une table miroir mise à jour de façon asynchrone via des événements du catalogue, par exemple ProductCreated / ProductUpdated), ou valider les infos produit de manière asynchrone/différée.
+On y perd la fraîcheur immédiate de la donnée au moment exact de la commande (risque de lire un prix ou un statut produit légèrement périmé) et on ajoute de la complexité (synchronisation du cache/projection et gestion des écarts éventuels).
+
+### Q5.3 — Parmi les quatre parties, laquelle a le plus amélioré la disponibilité de ShopFlow ? Justifiez avec un test Bruno que vous avez fait.
+La Partie 1 (Resilience4j) (combinée à l'asynchrone Kafka de la Partie 3) a joué un rôle clé sur la disponibilité : quand catalog-service est arrêté (docker compose stop catalog-service) et qu'on envoie plusieurs commandes valides dans Bruno, le circuit breaker passe à OPEN et renvoie rapidement un 503 sans saturer order-service ni bloquer les appels (comme GET /api/v1/orders/{{orderId}} qui continue de fonctionner). 
+De plus, grâce à Kafka, créer une commande reste possible même si inventory-service ou notification-service sont arrêtés temporairement, le traitement se faisant dès leur redémarrage.
