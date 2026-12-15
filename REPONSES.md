@@ -73,28 +73,50 @@ Faire trois PR permet de relire chaque brique séparément et d'annuler plus fac
 
 ## PARTIE 3 — Kafka
 
-### Q3.1: Pourquoi utiliser orderId comme clé de message ? Pensez à un CREATED suivi d'un CANCELLED pour la même commande.
-La commande est enregistrée et publie un événement (`CREATED` ou `CANCELLED`) sur le topic `order-events`. `inventory-service` et `notification-service` lisent ce topic chacun de leur côté, sans s'attendre en direct.
+### Q3.1 — Pourquoi utiliser orderId comme clé de message ? Pensez à un CREATED suivi d'un CANCELLED pour la même commande.
+La clé du message est l'`orderId`. Comme ça, tous les événements qui concernent la même commande (`CREATED` puis `CANCELLED`) arrivent sur la même partition et restent dans le bon ordre de traitement.
 
-### Q3.2: Le même record est recopié dans trois services. Pourquoi ne pas en faire une bibliothèque partagée ?
-La clé du message est l'`orderId`. Comme ça, tous les événements d'une même commande vont sur la même partition et restent dans le bon ordre.
+### Q3.2 — Le même record est recopié dans trois services. Pourquoi ne pas en faire une bibliothèque partagée ?
+Recopier un petit record évite de créer un couplage entre les services via une dépendance partagée : chaque service garde son propre contrat d'événement et peut évoluer plus facilement sans obliger les autres à mettre à jour une bibliothèque commune.
 
-### Q3.3: L'événement contient les lignes de la commande. Que devrait faire inventory-service s'il nerecevait que l'orderId ? Qu'est-ce que cela changerait au couplage ?
-Les messages passent en JSON via Jackson (avec les dates bien gérées en ISO-8601).
+### Q3.3 — L'événement contient les lignes de la commande. Que devrait faire inventory-service s'il ne recevait que l'orderId ? Qu'est-ce que cela changerait au couplage ?
+S'il ne recevait que l'`orderId`, `inventory-service` devrait rappeler `order-service` (par exemple en HTTP/REST ou Feign) pour récupérer le détail des lignes de commande. Cela créerait un couplage synchrone en plus : si `order-service` est lent ou indisponible, le traitement du stock en dépendrait aussi
 
-### Q3.4:Pourquoi ne pas appeler kafka.send directement dans place ? Décrivez le scénario qui poserait problème.
-* `CREATED` : baisse le stock si c'est bon.
-* `CANCELLED` : remet le stock.
-* Stock trop bas (ex. produit `8` x `5`) : la commande passe quand même (`201`), le stock ne bouge pas (`2`) et `inventory-service` affiche un warning.
+### Q3.4 — Pourquoi ne pas appeler kafka.send directement dans place ? Décrivez le scénario qui poserait problème.
+Si on appelle `kafka.send(...)` directement dans `place`, le message peut partir vers Kafka alors que la commande n'est pas encore validée en base ou qu'une erreur survient ensuite (et la transaction échoue). `inventory-service` ou `notification-service` réagirait alors à une commande qui n'existe pas ou a été annulée faute de commit. Avec `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`, l'envoi ne part qu'une fois la transaction validée
 
-### Q3.5: Si Kafka est arrêté au moment du commit, la commande existe mais l'événement est perdu. Quel patron de conception corrige ce défaut ? Décrivez-le en deux phrases (on ne l'implémente pas).
-`notification-service` écoute `order-events` et affiche/envoie l'e-mail quand une commande arrive.
+### Q3.5 — Si Kafka est arrêté au moment du commit, la commande existe mais l'événement est perdu. Quel patron de conception corrige ce défaut ? Décrivez-le en deux phrases (on ne l'implémente pas).
+C'est le patron **Transactional Outbox** (*Outbox pattern*). On enregistre l'événement dans une table `outbox` en base de données dans la même transaction que la commande. Un processus dédié lit ensuite cette table et publie les messages vers Kafka en garantissant qu'aucun événement validé en base ne soit perdu.
 
-### Q3.6: inventory-service et notification-service lisent le même topic. Pourquoi reçoivent-ils chacun tous les messages ? Que se passerait-il avec le même groupId ?
-Chaque message a un `eventId`. Si on renvoie le même message dans Kafka UI, il est ignoré et le stock ne bouge pas une deuxième fois.
+### Q3.6 — inventory-service et notification-service lisent le même topic. Pourquoi reçoivent-ils chacun tous les messages ? Que se passerait-il avec le même groupId ?
+Chaque service a son propre `groupId` (`inventory` et `notification`), donc Kafka suit l'avancement (l'offset) de chaque groupe séparément et chacun reçoit tous les messages du topic `order-events`. S'ils avaient le même `groupId`, Kafka répartirait les messages entre eux (un message lu par l'un ne serait pas lu par l'autre).
 
-### Q3.7: Comparez avec la partie 1 : order-service a-t-il besoin qu'inventory-service soit allumé pour accepter une commande ?
-Si `notification-service` est coupé et qu'on passe 3 commandes, les messages restent dans Kafka. Dès qu'il redémarre, il reprend à son offset et traite les 3 commandes en retard.
+### Q3.7 — Comparez avec la partie 1 : order-service a-t-il besoin qu'inventory-service soit allumé pour accepter une commande ?
+Non, `order-service` n'a pas besoin qu'`inventory-service` soit allumé pour accepter une commande (`201`). Les messages restent dans Kafka et `inventory-service` les traitera dès qu'il sera disponible.
 
-### Q3.8: Pourquoi --force-with-lease plutôt que --force ?
-On a dû mettre `@PathVariable("...")` (et avoir `-parameters`) car sinon Spring ne retrouvait pas les noms des paramètres au runtime.
+### Q3.8 — Pourquoi --force-with-lease plutôt que --force ?
+`--force-with-lease` vérifie que la branche distante n'a pas reçu de nouveaux commits (par exemple poussés par ton binôme) avant d'écraser l'historique, contrairement à `--force` qui écrase sans vérifier et risque de faire perdre le travail de l'autre.
+
+## PARTIE 4 — Docker et MySQL
+
+### Q4.1 — Pourquoi deux étapes ? Comparez la taille des deux images avec `docker images`.
+On fait deux étapes pour ne pas garder tout l'attirail de compilation (le JDK complet, le code source et le cache Gradle) dans l'image finale. La première étape compile l'application et produit `app.jar`, puis la deuxième étape repart d'une image plus légère (`eclipse-temurin:25-jre-alpine`) avec juste le JAR pour exécuter le service. Avec `docker images`, l'image finale est donc bien plus légère que l'image de build qui embarque le JDK complet.
+
+### Q4.2 — Pourquoi ne pas simplement copier dans l'image le JAR compilé sur votre machine ?
+Si on copie un JAR déjà compilé sur sa machine, le résultat dépend de l'environnement local et on risque d'oublier de recompiler après une modification. Faire la compilation dans Docker permet d'avoir un build reproductible sur n'importe quelle machine propre.
+
+### Q4.3 — Chaque service a son utilisateur MySQL, qui n'a de droits que sur sa propre base. Qu'est-ce que cela empêche ? Pourquoi est-ce important dans une architecture microservices ?
+Cela empêche un service (par exemple `order-service`) de lire ou modifier les tables d'un autre service (comme `catalog_db`). En microservices, c'est important pour garder chaque service indépendant et éviter qu'un bug ou une mauvaise requête n'abîme les données d'un autre service.
+
+### Q4.4 — On a mis les quatre bases sur un seul serveur MySQL. Donnez un avantage de ce choix pour le TP, et un risque si on gardait ce choix en production.
+- **Avantage pour le TP :** c'est plus simple à lancer avec Docker Compose et ça consomme moins de mémoire et de ressources sur la machine.
+- **Risque en production :** si ce serveur MySQL tombe ou ralentit, toutes les bases et tous les services qui en dépendent sont touchés en même temps (point de défaillance unique et ressources partagées).
+
+### Q4.5 — À la partie 2, l'import du Config Server est `optional:`. Que se passerait-il dans Docker si un service démarrait avant le Config Server ? Et s'il démarrait avant MySQL ? Pourquoi la condition `service_healthy` règle-t-elle les deux problèmes ?
+Si un service démarre avant le Config Server avec `optional:`, il peut démarrer sans sa configuration distante (ou avec des valeurs par défaut) et mal fonctionner. S'il démarre avant MySQL, la connexion à la base va échouer tant que MySQL n'est pas prêt. `service_healthy` attend que le `healthcheck` confirme que le Config Server et MySQL sont vraiment prêts à répondre avant de lancer les services qui en dépendent.
+
+### Q4.6 — Pourquoi `--scale` échoue-t-il si le service a un `container_name` ou publie un port ?
+Avec `container_name`, Docker ne peut pas créer plusieurs conteneurs avec le même nom. Et avec un port publié (`ports`), deux conteneurs sur la même machine ne peuvent pas écouter en même temps sur le même port externe.
+
+### Q4.7 — Quelle différence entre `docker compose down` et `docker compose down -v` pour vos données ? Pourquoi les bases H2 n'avaient-elles pas ce problème... ni cet avantage ?
+`docker compose down` garde le volume `mysql-data`, donc les données restent au prochain démarrage. `docker compose down -v` supprime aussi les volumes, ce qui efface les données MySQL et relance `init.sql` au prochain démarrage. Avec H2 en mémoire, il n'y avait ni ce risque de perdre un volume ni cet avantage de garder ses données entre deux arrêts.
